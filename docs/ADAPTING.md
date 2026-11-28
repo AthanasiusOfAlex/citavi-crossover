@@ -189,6 +189,16 @@ Prefer fixes in this order. The earlier ones survive Citavi updates on their own
     which only one is to go. For an async method, name the method itself: the rule looks in the
     class the compiler made for it. Run `scan` and see that it lists exactly the places you mean.
 
+13. **`prefetch-attachment-attributes` rule** — not a difference between Wine and Windows but a
+    slow spot of Citavi's own: the BibTeX export asks the cloud for each attachment's file type,
+    one request after the other. The rule names the assembly, the class that writes the file
+    (`type`), its field with the references to write (`field`) and the method of its helper that
+    asks (`method`). The constructor then hands the list to the helper, and the method begins by
+    calling an added one, `CitaviCrossover_PrefetchAttachmentAttributes`, which on its first
+    call in an export starts Citavi's own `FetchAttributesAsync` for the cloud attachments of all
+    those references, sixteen at a time, and waits. The export itself is unchanged and finds the
+    answers there.
+
 Before writing any rule, search Citavi's code for an alternative it already contains. The cloud
 fix is an example: Citavi ships a second WebSocket implementation for old Windows versions, so
 the fix was one `return-constant` that selects it, not a replacement for the missing Windows
@@ -231,10 +241,10 @@ Add rules to `patches/rules.json`:
 }
 ```
 
-The last eight kinds each have a rule in `patches/rules.json` to copy from:
+The last nine kinds each have a rule in `patches/rules.json` to copy from:
 `text-field-border-fill`, `text-field-auto-height-width`, `word-processor-caret-positions`,
-`task-slider-thumb`, `friendly-program-name`, `browser-name`, `mac-app-name` and
-`open-copy-preview`.
+`task-slider-thumb`, `friendly-program-name`, `browser-name`, `mac-app-name`,
+`open-copy-preview` and `bibtex-export-attachment-types`.
 The comment at the top of that file lists the properties every kind takes.
 
 Always fill in `why` with the symptom and the cause. It is the only documentation the next
@@ -291,6 +301,7 @@ with its entry in `cache.info`, and reopen the project. Everything must come bac
 | The button that opens a web address or a file names the program in garbled letters ("Open in hªĺžÿo"). It works. No exception. | Citavi asks for the program's friendly name with four calls of `AssocQueryString`, the third without a buffer but with the size it just learned. Its declaration names no character set, so .NET calls `AssocQueryStringA`. Wine's answers that third call with size 0 where `AssocQueryStringW` answers with the size needed; the fourth call then gets no room and Citavi reads back what the memory held. Measured with a probe in the bottle. | rule: `friendly-program-name` makes the declaration call the 16-bit form. The name is then Wine's: "winebrowser", its helper that hands the address or file to the Mac's default program. Rule: `browser-name` makes Citavi's function answer "browser" for `.html`, which is what it asks about for every web address, so that button reads "Open in browser" |
 | The button that opens a linked PDF or picture reads "Open in winebrowser". It works: the file opens in the Mac's default app. No exception. | Citavi shows the friendly name of the program that opens the file's ending. In a bottle that is winebrowser, Wine's helper that hands the file to the Mac, and Wine takes the name from the program file; it has no registry value for it. | `registry` asks the Mac for its default app for PDFs and pictures and writes the names into `HKCU\Software\citavi-crossover\Mac apps`; rule: `mac-app-name` makes Citavi's function read them there, so the button reads "Open in Preview" |
 | In a cloud project "Open copy in …" first shows a "Save As" window, which starts in the folder last used (possibly one inside the bottle), and opens the PDF only after Save. No exception. | Citavi's design, on Windows too: a cloud attachment is opened as a copy, and Citavi asks where to put the copy. The code is in three places: the preview's button, the command of the attachment list, and the attachment's properties window. | rules: `open-copy-preview`, `open-copy-attachment-list` and `open-copy-attachment-window` replace the call that shows the window by an added method that names a file in `Temp\Citavi copies\<date>` and answers OK. "Save a copy as…" in the preview's Tools menu still asks |
+| In a cloud project with many attachments the first export to BibTeX after Citavi starts takes minutes (87 s for 763 references with 545 attachments); a second export takes seconds. No exception. | Citavi's design, on Windows too: for the `file` field it asks the storage server for each attachment's file type, one request after the other, and each attachment remembers the answer until Citavi quits. Found by timing the export with and without the `file` field in the export definition (87 s and 6 s). | rule: `bibtex-export-attachment-types` asks for the attachments of all exported references sixteen at a time before the first is needed. The first export then took 14 s, and the exported file is unchanged |
 
 [WINE-DIFFERENCES.md](WINE-DIFFERENCES.md) has the same faults from Wine's side: what Windows
 answers and what Wine answers, measured, where the cause is in Wine's source, and which fixes a

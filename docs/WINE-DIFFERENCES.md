@@ -216,6 +216,9 @@ Not checked against current Wine, and not measured with a test program.
 - `open-copy-preview`, `open-copy-attachment-list`, `open-copy-attachment-window`: Citavi asks
   where to save the copy of a cloud attachment on Windows too. Skipping the question is a choice
   for the Mac, where the copy is only wanted in Preview.
+- `bibtex-export-attachment-types`: Citavi's first BibTeX export of a session is slow on Windows
+  too, in a cloud project with many attachments: it asks the server for each attachment's file
+  type in turn. The rule makes it ask for sixteen at a time.
 - The fonts: Segoe UI is proprietary, so no bottle has it.
 
 ## Wine bugs near these faults

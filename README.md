@@ -442,7 +442,7 @@ Retina mode, whatever the two settings say.
 | 2 registry values for Retina mode | bottle registry | `RETINA` in `config.sh` |
 | Up to 5 registry values with the names of the Mac's default apps for PDFs and pictures, for Citavi's “Open in …” buttons | bottle registry, `HKCU\Software\citavi-crossover\Mac apps` | `MAC_APP_TYPES` in `citavi-crossover` |
 | 10 font files (Bottle UI, built from Selawik, Open Sans and Noto Sans) | `C:\windows\Fonts` in the bottle | `fonts/` |
-| 19 places in 7 assemblies (`Citavi.exe`, `SwissAcademic.dll`, `SwissAcademic.Citavi.dll`, `SwissAcademic.Controls.dll`, `SwissAcademic.Desktop.dll`, `WebSocket4Net.dll`, `Infragistics4.Win.v25.2.dll`) | Citavi's `bin` folder in the bottle | `patches/rules.json` |
+| 21 places in 7 assemblies (`Citavi.exe`, `SwissAcademic.dll`, `SwissAcademic.Citavi.dll`, `SwissAcademic.Controls.dll`, `SwissAcademic.Desktop.dll`, `WebSocket4Net.dll`, `Infragistics4.Win.v25.2.dll`) | Citavi's `bin` folder in the bottle | `patches/rules.json` |
 | Untouched originals of patched files, the tool's own Windows programs, logs | `C:\citavi-crossover\` in the bottle | — |
 | `CitaviTrace.dll`, the exception tracer (inactive unless `run --trace` or `diagnose` switches it on) | Citavi's `bin` folder in the bottle | `dev/trace/Trace.cs` |
 | *Citavi Login Helper.app*, the default handler for `citavi://` links, signed for this Mac only | `~/Applications` | `login-helper/main.swift` |

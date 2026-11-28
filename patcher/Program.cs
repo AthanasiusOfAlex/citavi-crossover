@@ -19,7 +19,7 @@ public sealed class RuleSet
 public sealed class Rule
 {
     public string Id { get; set; } = "";
-    /// <summary>redirect-call | return-constant | set-field-constant | fill-region-as-rectangles | set-field-to-window-width | complete-character-placement | draw-trackbar-thumb | wide-character-call | return-constant-for-argument | return-registry-value-for-argument | temporary-copy-without-asking</summary>
+    /// <summary>redirect-call | return-constant | set-field-constant | fill-region-as-rectangles | set-field-to-window-width | complete-character-placement | draw-trackbar-thumb | wide-character-call | return-constant-for-argument | return-registry-value-for-argument | temporary-copy-without-asking | prefetch-attachment-attributes</summary>
     public string Kind { get; set; } = "";
     public string Why { get; set; } = "";
     public bool Enabled { get; set; } = true;
@@ -86,6 +86,13 @@ public sealed class Rule
     // Then, if given, limits the rule to copies that are followed at once by a call of a method of
     // that name. Uses Assembly, Type, Method, Then.
     public string? Then { get; set; }
+
+    // prefetch-attachment-attributes: Assembly!Type is the class that writes a BibTeX file. It keeps the
+    // references it writes in its field Field, and one of its other fields holds a helper whose method
+    // Method asks the cloud for the file type of each attachment, one attachment at a time, each request
+    // waiting for the one before. The first call of Method in an export now begins by asking for all
+    // attachments of all those references, sixteen requests at a time; the method then finds every
+    // answer already there. Uses Assembly, Type, Field, Method.
 }
 
 public sealed class Manifest
@@ -232,6 +239,10 @@ internal static class Program
                 case "temporary-copy-without-asking":
                     if (r.Assembly == null || r.Type == null || r.Method == null)
                         throw new UserError($"rule {r.Id}: temporary-copy-without-asking needs assembly, type and method");
+                    break;
+                case "prefetch-attachment-attributes":
+                    if (r.Assembly == null || r.Type == null || r.Field == null || r.Method == null)
+                        throw new UserError($"rule {r.Id}: prefetch-attachment-attributes needs assembly, type, field and method");
                     break;
                 default: throw new UserError($"rule {r.Id}: unknown kind '{r.Kind}'");
             }
@@ -637,8 +648,241 @@ internal static class Program
                 }
                 if (!found) hits.Add(new Hit(name, rule.Id, $"MISSING {rule.Type}::{rule.Method} no longer shows a file dialog and then copies a file{(rule.Then == null ? "" : " and calls " + rule.Then)}"));
             }
+            else if (rule.Kind == "prefetch-attachment-attributes")
+            {
+                // the writer's constructor hands its list of references to its helper, and the helper's
+                // method begins with  this.CitaviCrossover_PrefetchAttachmentAttributes();
+                if (!IsAssembly(name, rule.Assembly)) continue;
+                var type = module.GetTypes().FirstOrDefault(t => t.FullName.Replace('/', '+') == rule.Type);
+                var list = type?.Fields.FirstOrDefault(f => f.Name == rule.Field && !f.IsStatic);
+                // the helper: the class of another field of the writer, in this program file, that has the method
+                FieldDefinition? holder = null; TypeDefinition? helperType = null;
+                foreach (var f in type?.Fields.Where(f => !f.IsStatic && f != list) ?? Enumerable.Empty<FieldDefinition>())
+                {
+                    var t = module.GetTypes().FirstOrDefault(x => x.FullName == f.FieldType.FullName);
+                    if (t == null || !t.Methods.Any(m => m.Name == rule.Method && m.HasBody && !m.IsStatic)) continue;
+                    holder = f; helperType = t; break;
+                }
+                var ctors = type?.Methods.Where(m => m.IsConstructor && !m.IsStatic && m.HasBody).ToList() ?? new();
+                string? shape = list == null ? $"{rule.Type}::{rule.Field} is not there"
+                    : holder == null ? $"no field of {rule.Type} has a class with a method {rule.Method}"
+                    : ctors.Count == 0 ? $"{rule.Type} has no constructor"
+                    : PrefetchShapeProblem(module);
+                if (shape != null)
+                {
+                    hits.Add(new Hit(name, rule.Id, $"MISSING {shape}"));
+                    continue;
+                }
+                var slot = helperType!.Fields.FirstOrDefault(f => f.Name == PrefetchListName);
+                foreach (var ctor in ctors)
+                {
+                    if (slot != null && ctor.Body.Instructions.Any(i => i.OpCode == OpCodes.Stfld && ReferenceEquals(i.Operand, slot))) continue;
+                    hits.Add(new Hit(name, rule.Id, $"{ctor.DeclaringType.FullName}::{ctor.Name}  (hands the list of references to {helperType.Name})"));
+                    if (!mutate) continue;
+                    slot ??= PrefetchHelper(module, helperType).List;
+                    ctor.Body.SimplifyMacros();
+                    var il = ctor.Body.GetILProcessor();
+                    foreach (var ret in ctor.Body.Instructions.Where(i => i.OpCode == OpCodes.Ret).ToList())
+                    {
+                        // this.holder.CitaviCrossover_References = this.list;  then return
+                        ret.OpCode = OpCodes.Ldarg_0; ret.Operand = null; // same instruction object: branches to it stay valid
+                        var after = ret;
+                        foreach (var ins in new[] { Instruction.Create(OpCodes.Ldfld, holder!), Instruction.Create(OpCodes.Ldarg_0),
+                            Instruction.Create(OpCodes.Ldfld, list!), Instruction.Create(OpCodes.Stfld, slot), Instruction.Create(OpCodes.Ret) })
+                        { il.InsertAfter(after, ins); after = ins; }
+                    }
+                    ctor.Body.OptimizeMacros();
+                }
+                foreach (var md in helperType.Methods.Where(m => m.Name == rule.Method && m.HasBody && !m.IsStatic).ToList())
+                {
+                    if (md.Body.Instructions.Any(i => i.Operand is MethodReference mr && mr.Name == PrefetchName)) continue;
+                    hits.Add(new Hit(name, rule.Id, $"{md.DeclaringType.FullName}::{md.Name}  (asks for all attachments' file types at once first)"));
+                    if (!mutate) continue;
+                    var helper = PrefetchHelper(module, helperType).Method;
+                    md.Body.SimplifyMacros();
+                    var il = md.Body.GetILProcessor();
+                    var first = md.Body.Instructions[0];
+                    il.InsertBefore(first, Instruction.Create(OpCodes.Ldarg_0));
+                    il.InsertBefore(first, Instruction.Create(OpCodes.Call, helper));
+                    md.Body.OptimizeMacros();
+                }
+            }
         }
         return hits;
+    }
+
+    const string PrefetchName = "CitaviCrossover_PrefetchAttachmentAttributes";
+    const string PrefetchListName = "CitaviCrossover_References";
+    const string PrefetchWaitName = "CitaviCrossover_WaitForAll";
+    /// <summary>How many requests for an attachment's file type are under way at the same time.</summary>
+    const int PrefetchAtOnce = 16;
+
+    /// <summary>Citavi's own classes and members the added method of prefetch-attachment-attributes uses.</summary>
+    static (TypeDefinition Reference, MethodDefinition Locations, TypeDefinition Location, MethodDefinition Address,
+        MethodDefinition Kind, MethodDefinition Fetch, int Remote)? PrefetchParts(ModuleDefinition module, out string? problem)
+    {
+        TypeDefinition? Find(string full) => module.GetTypes().FirstOrDefault(t => t.FullName == full);
+        TypeDefinition? reference = Find("SwissAcademic.Citavi.Reference"), location = Find("SwissAcademic.Citavi.Location"),
+            resource = Find("SwissAcademic.Citavi.LinkedResource"), kinds = Find("SwissAcademic.Citavi.LinkedResourceType");
+        var locations = reference?.Methods.FirstOrDefault(m => m.Name == "get_Locations" && !m.IsStatic && m.Parameters.Count == 0);
+        var address = location?.Methods.FirstOrDefault(m => m.Name == "get_Address" && !m.IsStatic && m.Parameters.Count == 0 && m.ReturnType.FullName == resource?.FullName);
+        var kind = resource?.Methods.FirstOrDefault(m => m.Name == "get_LinkedResourceType" && !m.IsStatic && m.ReturnType.FullName == kinds?.FullName);
+        var fetch = resource?.Methods.FirstOrDefault(m => m.Name == "FetchAttributesAsync" && !m.IsStatic && m.Parameters.Count == 1
+            && m.Parameters[0].ParameterType.FullName == "System.Threading.CancellationToken" && m.ReturnType.FullName == "System.Threading.Tasks.Task");
+        var remote = kinds?.Fields.FirstOrDefault(f => f.Name == "AttachmentRemote" && f.HasConstant);
+        problem = locations == null ? "SwissAcademic.Citavi.Reference::Locations is not there"
+            : address == null ? "SwissAcademic.Citavi.Location::Address is not there, or is no LinkedResource"
+            : kind == null ? "SwissAcademic.Citavi.LinkedResource::LinkedResourceType is not there"
+            : fetch == null ? "SwissAcademic.Citavi.LinkedResource::FetchAttributesAsync(CancellationToken) is not there"
+            : remote == null ? "SwissAcademic.Citavi.LinkedResourceType has no value AttachmentRemote"
+            : null;
+        if (problem != null) return null;
+        return (reference!, locations!, location!, address!, kind!, fetch!, Convert.ToInt32(remote!.Constant));
+    }
+
+    static string? PrefetchShapeProblem(ModuleDefinition module) { PrefetchParts(module, out var problem); return problem; }
+
+    /// <summary>
+    /// Adds to the helper class of a BibTeX writer (once) what the rule kind prefetch-attachment-attributes uses:
+    ///   internal IEnumerable CitaviCrossover_References;        // the writer's list of references, until used
+    ///   private void CitaviCrossover_PrefetchAttachmentAttributes() {
+    ///       IEnumerable references = CitaviCrossover_References;
+    ///       if (references == null) return;                     // done, in this export
+    ///       CitaviCrossover_References = null;
+    ///       try {
+    ///           if (SynchronizationContext.Current != null) return;   // a window's thread must not wait for requests
+    ///           Task[] batch = new Task[16]; int n = 0;
+    ///           foreach (Reference reference in references)
+    ///               foreach (Location location in reference.Locations) {
+    ///                   LinkedResource address = location.Address;
+    ///                   if (address == null || address.LinkedResourceType != LinkedResourceType.AttachmentRemote) continue;
+    ///                   batch[n++] = address.FetchAttributesAsync(default(CancellationToken));
+    ///                   if (n == 16) { CitaviCrossover_WaitForAll(batch, n); n = 0; }
+    ///               }
+    ///           CitaviCrossover_WaitForAll(batch, n);
+    ///       } catch (Exception) { }                             // then the export asks one by one, as before
+    ///   }
+    ///   private static void CitaviCrossover_WaitForAll(Task[] batch, int n) {
+    ///       if (n == 0) return;
+    ///       Task[] tasks = new Task[n]; Array.Copy(batch, tasks, n);
+    ///       try { Task.WaitAll(tasks); } catch (Exception) { }  // a request that failed is asked again by the export
+    ///   }
+    /// The lists are read through the plain IEnumerable, which every collection has, so that the method
+    /// names no generic class.
+    /// </summary>
+    static (MethodDefinition Method, FieldDefinition List) PrefetchHelper(ModuleDefinition module, TypeDefinition type)
+    {
+        var existing = type.Methods.FirstOrDefault(m => m.Name == PrefetchName);
+        if (existing != null) return (existing, type.Fields.First(f => f.Name == PrefetchListName));
+        var parts = PrefetchParts(module, out var problem) ?? throw new UserError(problem!);
+        var ts = module.TypeSystem;
+        TypeReference Core(string ns, string n, bool value = false) => new TypeReference(ns, n, module, ts.CoreLibrary, value);
+        MethodReference Method(TypeReference declaring, string n, TypeReference returns, bool instance, params TypeReference[] parameters)
+        {
+            var m = new MethodReference(n, returns, declaring) { HasThis = instance };
+            foreach (var t in parameters) m.Parameters.Add(new ParameterDefinition(t));
+            return module.ImportReference(m);
+        }
+        TypeReference enumerable = Core("System.Collections", "IEnumerable"), enumerator = Core("System.Collections", "IEnumerator"),
+            task = Core("System.Threading.Tasks", "Task"), token = Core("System.Threading", "CancellationToken", true),
+            context = Core("System.Threading", "SynchronizationContext"), array = Core("System", "Array"), exception = Core("System", "Exception");
+        var tasks = new ArrayType(task);
+        var getEnumerator = Method(enumerable, "GetEnumerator", enumerator, true);
+        var moveNext = Method(enumerator, "MoveNext", ts.Boolean, true);
+        var current = Method(enumerator, "get_Current", ts.Object, true);
+        var currentContext = Method(context, "get_Current", context, false);
+        var waitAll = Method(task, "WaitAll", ts.Void, false, tasks);
+        var copy = Method(array, "Copy", ts.Void, false, array, array, ts.Int32);
+        var anything = module.ImportReference(exception);
+
+        // internal, not private: the writer's constructor, another class, stores into it
+        var slot = new FieldDefinition(PrefetchListName, FieldAttributes.Assembly, module.ImportReference(enumerable));
+        type.Fields.Add(slot);
+
+        // CitaviCrossover_WaitForAll
+        var wait = new MethodDefinition(PrefetchWaitName, MethodAttributes.Private | MethodAttributes.Static | MethodAttributes.HideBySig, ts.Void);
+        wait.Parameters.Add(new ParameterDefinition("batch", ParameterAttributes.None, tasks));
+        wait.Parameters.Add(new ParameterDefinition("n", ParameterAttributes.None, ts.Int32));
+        wait.Body.InitLocals = true;
+        {
+            var exact = new VariableDefinition(tasks); wait.Body.Variables.Add(exact);
+            var il = wait.Body.GetILProcessor();
+            var some = Instruction.Create(OpCodes.Ldarg_1);
+            var tryStart = Instruction.Create(OpCodes.Ldloc, exact);
+            var failed = Instruction.Create(OpCodes.Pop);
+            var done = Instruction.Create(OpCodes.Ret);
+            il.Emit(OpCodes.Ldarg_1); il.Emit(OpCodes.Brtrue, some); il.Emit(OpCodes.Ret);
+            il.Append(some); il.Emit(OpCodes.Newarr, task); il.Emit(OpCodes.Stloc, exact);
+            il.Emit(OpCodes.Ldarg_0); il.Emit(OpCodes.Ldloc, exact); il.Emit(OpCodes.Ldarg_1); il.Emit(OpCodes.Call, copy);
+            il.Append(tryStart); il.Emit(OpCodes.Call, waitAll); il.Emit(OpCodes.Leave, done);
+            il.Append(failed); il.Emit(OpCodes.Leave, done);
+            il.Append(done);
+            wait.Body.ExceptionHandlers.Add(new ExceptionHandler(ExceptionHandlerType.Catch)
+            { TryStart = tryStart, TryEnd = failed, HandlerStart = failed, HandlerEnd = done, CatchType = anything });
+            wait.Body.OptimizeMacros();
+        }
+        type.Methods.Add(wait);
+
+        // CitaviCrossover_PrefetchAttachmentAttributes
+        var helper = new MethodDefinition(PrefetchName, MethodAttributes.Private | MethodAttributes.HideBySig, ts.Void);
+        helper.Body.InitLocals = true;
+        {
+            VariableDefinition Local(TypeReference t) { var v = new VariableDefinition(t); helper.Body.Variables.Add(v); return v; }
+            VariableDefinition references = Local(module.ImportReference(enumerable)), batch = Local(tasks), n = Local(ts.Int32),
+                eachReference = Local(module.ImportReference(enumerator)), eachLocation = Local(module.ImportReference(enumerator)),
+                address = Local(parts.Address.ReturnType), none = Local(module.ImportReference(token));
+            var il = helper.Body.GetILProcessor();
+            var start = Instruction.Create(OpCodes.Ldarg_0);
+            var tryStart = Instruction.Create(OpCodes.Call, currentContext);
+            var nextReference = Instruction.Create(OpCodes.Ldloc, eachReference);
+            var nextLocation = Instruction.Create(OpCodes.Ldloc, eachLocation);
+            var lastBatch = Instruction.Create(OpCodes.Ldloc, batch);
+            var failed = Instruction.Create(OpCodes.Pop);
+            var done = Instruction.Create(OpCodes.Ret);
+            var leaveEarly = Instruction.Create(OpCodes.Leave, done);
+            // references = this.slot; if (references == null) return; this.slot = null;
+            il.Emit(OpCodes.Ldarg_0); il.Emit(OpCodes.Ldfld, slot); il.Emit(OpCodes.Stloc, references);
+            il.Emit(OpCodes.Ldloc, references); il.Emit(OpCodes.Brtrue, start); il.Emit(OpCodes.Ret);
+            il.Append(start); il.Emit(OpCodes.Ldnull); il.Emit(OpCodes.Stfld, slot);
+            // try { if (SynchronizationContext.Current != null) return;
+            il.Append(tryStart); il.Emit(OpCodes.Brtrue, leaveEarly);
+            il.Emit(OpCodes.Ldc_I4, PrefetchAtOnce); il.Emit(OpCodes.Newarr, task); il.Emit(OpCodes.Stloc, batch);
+            il.Emit(OpCodes.Ldloc, references); il.Emit(OpCodes.Callvirt, getEnumerator); il.Emit(OpCodes.Stloc, eachReference);
+            il.Emit(OpCodes.Br, nextReference);
+            // the body of the inner loop
+            var body = Instruction.Create(OpCodes.Ldloc, eachLocation);
+            il.Append(body); il.Emit(OpCodes.Callvirt, current); il.Emit(OpCodes.Castclass, parts.Location);
+            il.Emit(OpCodes.Callvirt, parts.Address); il.Emit(OpCodes.Stloc, address);
+            il.Emit(OpCodes.Ldloc, address); il.Emit(OpCodes.Brfalse, nextLocation);
+            il.Emit(OpCodes.Ldloc, address); il.Emit(OpCodes.Callvirt, parts.Kind); il.Emit(OpCodes.Ldc_I4, parts.Remote); il.Emit(OpCodes.Bne_Un, nextLocation);
+            // batch[n] = address.FetchAttributesAsync(default); n++;
+            il.Emit(OpCodes.Ldloc, batch); il.Emit(OpCodes.Ldloc, n);
+            il.Emit(OpCodes.Ldloc, address); il.Emit(OpCodes.Ldloca, none); il.Emit(OpCodes.Initobj, module.ImportReference(token));
+            il.Emit(OpCodes.Ldloc, none); il.Emit(OpCodes.Callvirt, parts.Fetch); il.Emit(OpCodes.Stelem_Ref);
+            il.Emit(OpCodes.Ldloc, n); il.Emit(OpCodes.Ldc_I4_1); il.Emit(OpCodes.Add); il.Emit(OpCodes.Stloc, n);
+            // if (n == 16) { WaitForAll(batch, n); n = 0; }
+            il.Emit(OpCodes.Ldloc, n); il.Emit(OpCodes.Ldc_I4, PrefetchAtOnce); il.Emit(OpCodes.Bne_Un, nextLocation);
+            il.Emit(OpCodes.Ldloc, batch); il.Emit(OpCodes.Ldloc, n); il.Emit(OpCodes.Call, wait);
+            il.Emit(OpCodes.Ldc_I4_0); il.Emit(OpCodes.Stloc, n);
+            // while (eachLocation.MoveNext())
+            il.Append(nextLocation); il.Emit(OpCodes.Callvirt, moveNext); il.Emit(OpCodes.Brtrue, body);
+            // while (eachReference.MoveNext()) { eachLocation = ((IEnumerable)((Reference)eachReference.Current).Locations).GetEnumerator(); ... }
+            var haveReference = Instruction.Create(OpCodes.Ldloc, eachReference);
+            il.Append(nextReference); il.Emit(OpCodes.Callvirt, moveNext); il.Emit(OpCodes.Brfalse, lastBatch);
+            il.Append(haveReference); il.Emit(OpCodes.Callvirt, current); il.Emit(OpCodes.Castclass, parts.Reference);
+            il.Emit(OpCodes.Callvirt, parts.Locations); il.Emit(OpCodes.Callvirt, getEnumerator); il.Emit(OpCodes.Stloc, eachLocation);
+            il.Emit(OpCodes.Br, nextLocation);
+            il.Append(lastBatch); il.Emit(OpCodes.Ldloc, n); il.Emit(OpCodes.Call, wait); il.Emit(OpCodes.Leave, done);
+            il.Append(leaveEarly);
+            // } catch (Exception) { }
+            il.Append(failed); il.Emit(OpCodes.Leave, done);
+            il.Append(done);
+            helper.Body.ExceptionHandlers.Add(new ExceptionHandler(ExceptionHandlerType.Catch)
+            { TryStart = tryStart, TryEnd = failed, HandlerStart = failed, HandlerEnd = done, CatchType = anything });
+            helper.Body.OptimizeMacros();
+        }
+        type.Methods.Add(helper);
+        return (helper, slot);
     }
 
     const string TemporaryCopyName = "CitaviCrossover_TemporaryCopy";
