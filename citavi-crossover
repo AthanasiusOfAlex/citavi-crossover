@@ -104,15 +104,22 @@ bwine() {
 # 32-bit .NET compiler; it then keeps the bottle awake for ever (seen with Wine 11.0 after the
 # .NET 4.8 installer, November 2026). So every 30 seconds of waiting, a bottle in which nothing
 # but Wine's own services and console hosts runs has those console hosts ended.
-WINE_SERVICES='services|winedevice|svchost|plugplay|explorer|rpcss|tasklist'
+# The list of programs is asked for as CSV without a heading: the table form starts with an empty
+# line, a heading and a line of = signs, and names with spaces in them would be cut short. The
+# list always holds the question itself, as tasklist.exe and the start.exe that Wine runs it
+# through; a start.exe that waits for another program is listed together with that program.
+WINE_SERVICES='services|winedevice|svchost|plugplay|explorer|rpcss|tasklist|start'
+wine_procs() {     # the programs running in the bottle besides Wine's own, one name per line, in small letters
+  env WINEPREFIX="$BOTTLE" WINEDLLOVERRIDES="$WINE_NOMENU" $WINE_QUIET "$WINE" tasklist /fo csv /nh 2>/dev/null | tr -d '\r' \
+    | awk -F'","' '/^".*"$/ { print tolower(substr($1, 2)) }' | grep -v -E "^($WINE_SERVICES)\.exe$"
+}
 wine_idle() {
   env WINEPREFIX="$BOTTLE" "$WINESERVER" -w 2>/dev/null &
   local w=$! n=0 procs
   while kill -0 $w 2>/dev/null; do
     pause 1
     (( ++n % 30 )) && continue
-    procs=$(env WINEPREFIX="$BOTTLE" WINEDLLOVERRIDES="$WINE_NOMENU" $WINE_QUIET "$WINE" tasklist 2>/dev/null | tr -d '\r' \
-      | awk 'NR > 2 && NF { print tolower($1) }' | grep -v -E "^($WINE_SERVICES)\.exe$")
+    procs=$(wine_procs)
     [[ -n "$procs" && -z "$(print -r -- "$procs" | grep -v -x 'conhost.exe')" ]] || continue
     env WINEPREFIX="$BOTTLE" WINEDLLOVERRIDES="$WINE_NOMENU" $WINE_QUIET "$WINE" taskkill /f /im conhost.exe >/dev/null 2>&1
   done

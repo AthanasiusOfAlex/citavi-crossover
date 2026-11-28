@@ -482,8 +482,18 @@ every 30 seconds while it waits (`tasklist`): when nothing but Wine's own servic
 hosts is left, it ends the console hosts (`taskkill /f /im conhost.exe`). A console host whose
 program still runs is never touched. The leftover could not be produced on purpose (stopping a
 console program from outside, at once or later, let its console host end normally), so the
-check is a safety net, tested on its two halves: it waits while a program runs, and `taskkill`
+check was first tested on its two halves only: it waits while a program runs, and `taskkill`
 ends a console host.
+
+That was not enough. The same evening the leftover appeared again, after the .NET 4.0
+installer, and the check did not fire: it read `tasklist`'s table, in which Wine 11.0 puts an
+empty line before the heading, so the line of `=` signs counted as a program; and the list
+always holds a `start.exe`, through which Wine runs `tasklist` itself. Setup waited at
+"installing Microsoft .NET Framework 4.0" until it was stopped. `wine_procs` now asks for the
+list as CSV without a heading (`tasklist /fo csv /nh`) and leaves out `start.exe` along with
+Wine's services; a `start.exe` that waits for another program is listed together with that
+program, so nothing is hidden. Tested on the bottle that hung, with the real leftover in it:
+the wait ended at the first look, after 36 seconds.
 
 One more thing the .NET install needs under Wine: `C:\windows\assembly` must exist. A Wine
 bottle has no such folder once Wine Mono is removed, and the native image compiler then fails
