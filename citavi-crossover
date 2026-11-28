@@ -41,7 +41,7 @@ HELPER_LOG="$HOME/Library/Logs/CitaviLoginHelper.log"
 LAUNCHER_NAME="Citavi 7.app"                       # Wine only: the app that starts Citavi (see launcher_install)
 LAUNCHER_APP="$HELPER_INSTALL_DIR/$LAUNCHER_NAME"
 LAUNCHER_ID=org.citavi-crossover.citavi
-TESTED_CITAVI=7.4.1.3                              # the Citavi version the fixes were last checked with
+TESTED_CITAVI=7.5.0.3                              # the Citavi version the fixes were last checked with
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_ROLL_FORWARD=Major
@@ -906,6 +906,14 @@ desktop_shortcut_remove() {
   rm -f "${lnk:?}" && note "removed the Windows shortcut “Citavi 7.lnk” that Citavi's installer put on your Desktop"
 }
 
+# resources/ serves every bottle, so each bottle keeps its own note of which downloaded installer
+# it got. A file named by hand leaves no note: its fingerprint is unknown.
+msi_note_installed() {  # msi_note_installed <full path of the installer just installed>
+  if [[ "$1" == "${CITAVI_MSI:A}" && -s "$CITAVI_MSI.etag" ]]; then cp -f "$CITAVI_MSI.etag" "$STATE/installed-msi.etag"
+  else rm -f "$STATE/installed-msi.etag"; fi
+}
+msi_installed_here() { [[ -s "$STATE/installed-msi.etag" ]] && cmp -s "$STATE/installed-msi.etag" "$CITAVI_MSI.etag"; }
+
 cmd_install() {
   local msi=${1:-}
   need_bottle
@@ -935,6 +943,7 @@ cmd_install() {
   if (( by_hand )) && citavi_installed; then citavi_finish_install || { bad "Citavi's 64-bit libraries were not found in its bin\\x64 folder"; exit 1; }; fi
   if grep -q "INSTALL. Return value 1" "$log" 2>/dev/null && citavi_installed; then
     ok "Citavi $(citavi_version) installed"
+    msi_note_installed "$msi"
     desktop_shortcut_remove
   else
     bad "the installer did not finish successfully"
@@ -1414,7 +1423,7 @@ cmd_update() {
     need_closed
     citavi_msi_fetch newer || fresh=0
     msi=$CITAVI_MSI
-    if (( ! fresh )) && citavi_installed; then
+    if (( ! fresh )) && citavi_installed && msi_installed_here; then
       ok "Citavi's download link offers the installer already used here — not installing again"
       msi=
     fi

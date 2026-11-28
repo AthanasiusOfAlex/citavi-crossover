@@ -17,10 +17,13 @@ in a data file → verify.** Budget about 15–30 minutes per new problem.
 ./citavi-crossover diagnose
 ```
 
-`update` fetches the newest installer from Citavi's download link if it differs from the one used
-last time (or takes a `.msi` you name), installs it over the old version, re-applies `patches/registry.conf` and
-`patches/rules.json`, and runs `doctor`. `diagnose` starts Citavi, waits 40 seconds and prints
-what it finds:
+`update` fetches the newest installer from Citavi's download link if it differs from the one in
+`resources/` (or takes a `.msi` you name), installs it over the old version, re-applies
+`patches/registry.conf` and `patches/rules.json`, and runs `doctor`. Each bottle notes which
+downloaded installer it got, so one download serves several bottles. A bottle with no note (set up
+by an older version of this tool, or from a file you named) is installed again once.
+
+`diagnose` starts Citavi, waits 40 seconds and prints what it finds:
 
 | `diagnose` says | Meaning | Go to |
 |---|---|---|
@@ -311,6 +314,57 @@ The registry fixes and the login helper are unaffected. Afterwards:
 ./citavi-crossover patch
 ```
 
+## Trying an update in a copy of the bottle first
+
+With CrossOver an update can be rehearsed while your own bottle stays as it is. Quit Citavi. The
+paths below are CrossOver's usual bottle folder; use yours if `config.sh` or CrossOver names
+another.
+
+Keep the installer you have now, because `update` overwrites it:
+
+```bash
+cp resources/Citavi7Setup.msi resources/Citavi7Setup-old.msi
+```
+
+Copy the bottle:
+
+```bash
+/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/cxbottle --bottle "Citavi 7 Test" --copy "Citavi 7"
+```
+
+The copy's `Documents` and other folders are still links to your own. Replace every link in the
+copy's user folder with an empty folder, and make the folders Citavi expects:
+
+```bash
+find "$HOME/Library/Application Support/CrossOver/Bottles/Citavi 7 Test/drive_c/users/crossover" -type l -exec sh -c 'rm "$1" && mkdir "$1"' sh {} \;
+```
+
+```bash
+cd "$HOME/Library/Application Support/CrossOver/Bottles/Citavi 7 Test/drive_c/users/crossover/Documents" && mkdir -p "Citavi 7/Backup" "Citavi 7/Custom Citation Styles" "Citavi 7/Projects"; cd -
+```
+
+The copy is signed in as you, and **its cloud projects are your real ones**: edit nothing there.
+It also remembers your last project. Before starting it, empty the `LastProjectPath` entries in
+`AppData/Roaming/Swiss Academic Software/Citavi 7/Settings/UISettings.cus` in the same user
+folder. The copy can still reach your files through its `Z:` drive, so do not browse there.
+
+Then update and look, naming the copy:
+
+```bash
+CITAVI_BOTTLE="Citavi 7 Test" ./citavi-crossover update
+```
+
+```bash
+CITAVI_BOTTLE="Citavi 7 Test" ./citavi-crossover diagnose
+```
+
+When you have seen enough, update your own bottle with `./citavi-crossover update` and delete the
+copy, which holds your sign-in (this cannot be undone):
+
+```bash
+/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/cxbottle --bottle "Citavi 7 Test" --delete --force
+```
+
 ## Developer helpers
 
 - Installing and running Citavi needs no developer tools: the helpers come ready built in
@@ -433,7 +487,8 @@ library stored inside the installer (`CustomAction` table, column `Source`).
 that uses it, and writes the table back with `msidb`, a program that comes with Wine. The list of
 dropped steps is kept in `logs/installer-steps-left-out.txt` in the bottle.
 
-What the dropped steps do, read from their decompiled code (Citavi 7.4.1.3):
+What the dropped steps do, read from their decompiled code (Citavi 7.4.1.3; the installer tables
+that list the steps are the same in 7.5.0.3, the code behind them was not read again):
 
 - Copy every DLL in `bin\x64` and `bin\PDFNet\x64` into `bin` (`Citavi.Copy6432Binaries`).
   Citavi does not start without these. `citavi_finish_install` does the same.

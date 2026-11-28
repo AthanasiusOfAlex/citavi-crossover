@@ -6,7 +6,8 @@ installs Microsoft .NET Framework 4.8 and Citavi, applies the fixes Citavi needs
 Wine, and re-applies them after every Citavi update. One more command,
 `./citavi-crossover uninstall`, removes it all again.
 
-Tested with Citavi 7.4.1.3, CrossOver 26.3 and Wine Stable 11.0, macOS 27.2 on Apple Silicon.
+Tested with Citavi 7.5.0.3 and CrossOver 26.3 on macOS 27.2, Apple Silicon. The Wine route was
+last run with Citavi 7.4.1.3 (Wine Stable 11.0).
 
 **In this file:** [What to expect](#what-to-expect) ·
 [CrossOver or Wine](#crossover-or-wine) ·
@@ -399,9 +400,11 @@ What is different when the tool runs with Wine and not with CrossOver:
 - The icon of the app *Citavi 7* is Citavi's own, read from the installed program. It is a
   small picture enlarged, so it looks soft.
 
-Checked with Wine Stable 11.0 on macOS 27 (November 2026): setup from scratch, signing in,
-opening a cloud project, PDF preview, the word processor, text fields with Greek, Cyrillic and
-Hebrew, and copy and paste. Wine Devel and Wine Staging have not been tried.
+Checked with Wine Stable 11.0 and Citavi 7.4.1.3 on macOS 27 (November 2026): setup from
+scratch, signing in, opening a cloud project, PDF preview, the word processor, text fields with
+Greek, Cyrillic and Hebrew, and copy and paste. Wine Devel and Wine Staging have not been tried.
+Citavi 7.5.0.3 has not been run with Wine: only the tables of its installer that list the steps
+were compared with 7.4.1.3, and they are the same.
 
 With both CrossOver and Wine on one Mac you can have a Citavi in each. They share
 `~/Documents/Citavi 7`, so do not open the same local project in both at once. Sign-in links go
@@ -470,8 +473,10 @@ instead, see *Working on the tool*.
 ## Known limits
 
 - **Cloud projects** work: opening, saving references, uploading attachments and downloading them
-  again were each checked against a scratch project. Sharing a project with other people has not
-  been tested.
+  again were each checked against a scratch project with Citavi 7.4.1.3. With 7.5.0.3 opening
+  and synchronising a project, previewing its PDFs and **Open copy in Preview** were checked;
+  uploading attachments was not checked again. Sharing a project with other people has not been
+  tested.
 - The **Word add-in** and the **browser Pickers** are Windows integrations and do not apply here.
 - Previews that rely on Microsoft's **WebView2** runtime have not been tested; the bottle does not
   contain WebView2.
