@@ -6,8 +6,8 @@ installs Microsoft .NET Framework 4.8 and Citavi, applies the fixes Citavi needs
 Wine, and re-applies them after every Citavi update. One more command,
 `./citavi-crossover uninstall`, removes it all again.
 
-Tested with Citavi 7.5.0.3 and CrossOver 26.3 on macOS 27.2, Apple Silicon. The Wine route was
-last run with Citavi 7.4.1.3 (Wine Stable 11.0).
+Tested with Citavi 7.5.0.3 on macOS 27.2, Apple Silicon, with CrossOver 26.3 and with Wine
+Stable 11.0.
 
 **In this file:** [What to expect](#what-to-expect) ·
 [CrossOver or Wine](#crossover-or-wine) ·
@@ -403,8 +403,9 @@ What is different when the tool runs with Wine and not with CrossOver:
 Checked with Wine Stable 11.0 and Citavi 7.4.1.3 on macOS 27 (November 2026): setup from
 scratch, signing in, opening a cloud project, PDF preview, the word processor, text fields with
 Greek, Cyrillic and Hebrew, and copy and paste. Wine Devel and Wine Staging have not been tried.
-Citavi 7.5.0.3 has not been run with Wine: only the tables of its installer that list the steps
-were compared with 7.4.1.3, and they are the same.
+With Citavi 7.5.0.3 (28 November 2026): setup from scratch, which patches the same 19 places as
+under CrossOver, `doctor`, and Citavi starting to its welcome assistant with no error. Signing
+in and cloud projects have not been rechecked with 7.5.0.3 under Wine.
 
 With both CrossOver and Wine on one Mac you can have a Citavi in each. They share
 `~/Documents/Citavi 7`, so do not open the same local project in both at once. Sign-in links go

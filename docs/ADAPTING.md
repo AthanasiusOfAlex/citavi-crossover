@@ -474,6 +474,17 @@ for the note in the bottle, and if there is none it runs `InstallUtil.exe /?`, a
 runs 32-bit .NET gets the same plain install as CrossOver without any change here. To test again
 after updating Wine, delete `logs/dotnet32-hangs`.
 
+Stopping the 32-bit compiler from outside can leave its console host behind. On 28 November
+2026 the .NET 4.8 installer ended successfully, and in the same second a `conhost.exe --server`
+started that served no program; the bottle never came to rest, and setup waited at "installing
+Microsoft .NET Framework 4.8" for over half an hour. `wine_idle` therefore looks into the bottle
+every 30 seconds while it waits (`tasklist`): when nothing but Wine's own services and console
+hosts is left, it ends the console hosts (`taskkill /f /im conhost.exe`). A console host whose
+program still runs is never touched. The leftover could not be produced on purpose (stopping a
+console program from outside, at once or later, let its console host end normally), so the
+check is a safety net, tested on its two halves: it waits while a program runs, and `taskkill`
+ends a console host.
+
 One more thing the .NET install needs under Wine: `C:\windows\assembly` must exist. A Wine
 bottle has no such folder once Wine Mono is removed, and the native image compiler then fails
 every library with "Path not found" (`ngen.log` and `ngen_service.log` in
@@ -488,7 +499,8 @@ that uses it, and writes the table back with `msidb`, a program that comes with 
 dropped steps is kept in `logs/installer-steps-left-out.txt` in the bottle.
 
 What the dropped steps do, read from their decompiled code (Citavi 7.4.1.3; the installer tables
-that list the steps are the same in 7.5.0.3, the code behind them was not read again):
+that list the steps are the same in 7.5.0.3, the code behind them was not read again, and a
+Wine setup of 7.5.0.3 with these steps left out installs and starts):
 
 - Copy every DLL in `bin\x64` and `bin\PDFNet\x64` into `bin` (`Citavi.Copy6432Binaries`).
   Citavi does not start without these. `citavi_finish_install` does the same.

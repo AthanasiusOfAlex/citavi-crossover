@@ -99,7 +99,25 @@ bwine() {
   [[ -n "$winver" ]] && wine_winver win10
   return $rc
 }
-wine_idle()   { env WINEPREFIX="$BOTTLE" "$WINESERVER" -w 2>/dev/null; }      # returns when the bottle is at rest
+# wine_idle returns when the bottle is at rest. A console host (conhost.exe) can outlive the
+# program it served when that program is stopped from outside, as ngen32_watch stops the hung
+# 32-bit .NET compiler; it then keeps the bottle awake for ever (seen with Wine 11.0 after the
+# .NET 4.8 installer, November 2026). So every 30 seconds of waiting, a bottle in which nothing
+# but Wine's own services and console hosts runs has those console hosts ended.
+WINE_SERVICES='services|winedevice|svchost|plugplay|explorer|rpcss|tasklist'
+wine_idle() {
+  env WINEPREFIX="$BOTTLE" "$WINESERVER" -w 2>/dev/null &
+  local w=$! n=0 procs
+  while kill -0 $w 2>/dev/null; do
+    pause 1
+    (( ++n % 30 )) && continue
+    procs=$(env WINEPREFIX="$BOTTLE" WINEDLLOVERRIDES="$WINE_NOMENU" $WINE_QUIET "$WINE" tasklist 2>/dev/null | tr -d '\r' \
+      | awk 'NR > 2 && NF { print tolower($1) }' | grep -v -E "^($WINE_SERVICES)\.exe$")
+    [[ -n "$procs" && -z "$(print -r -- "$procs" | grep -v -x 'conhost.exe')" ]] || continue
+    env WINEPREFIX="$BOTTLE" WINEDLLOVERRIDES="$WINE_NOMENU" $WINE_QUIET "$WINE" taskkill /f /im conhost.exe >/dev/null 2>&1
+  done
+  wait $w 2>/dev/null
+}
 wine_winver() { env WINEPREFIX="$BOTTLE" WINEDLLOVERRIDES="$WINE_NOMENU" $WINE_QUIET "$WINE" winecfg /v "$1" >/dev/null 2>&1; }
 
 # A bottle belongs to the engine that made it; CrossOver's has a cxbottle.conf, Wine's has not.
