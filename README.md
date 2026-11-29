@@ -62,9 +62,16 @@ press Return. It downloads the folder into your home folder as `citavi-crossover
 cd ~ && mkdir citavi-crossover && curl -L https://github.com/AthanasiusOfAlex/citavi-crossover/archive/refs/heads/main.tar.gz | tar xz --strip-components 1 -C citavi-crossover
 ```
 
-Other ways: on the project's GitHub page, *Code ▸ Download ZIP*, then unpack the ZIP and move the
-folder to where it can stay; or `git clone`. Keep the folder: you use it again for updates and
-for removing Citavi.
+Or with git, which makes later updates a single `git pull` (if git is not installed yet, macOS
+offers to install the command-line tools; accept, then run the line again):
+
+```bash
+cd ~ && git clone https://github.com/AthanasiusOfAlex/citavi-crossover.git
+```
+
+Another way: on the project's GitHub page, *Code ▸ Download ZIP*, then unpack the ZIP and move the
+folder to where it can stay. Keep the folder: you use it again for updates and for removing
+Citavi.
 
 **3. Go into the folder.**
 
@@ -167,9 +174,16 @@ folder as `citavi-crossover`:
 cd ~ && mkdir citavi-crossover && curl -L https://github.com/AthanasiusOfAlex/citavi-crossover/archive/refs/heads/main.tar.gz | tar xz --strip-components 1 -C citavi-crossover
 ```
 
-Other ways: on the project's GitHub page, *Code ▸ Download ZIP*, then unpack the ZIP and move the
-folder to where it can stay; or `git clone`. Keep the folder: you use it again for updates and
-for removing Citavi.
+Or with git, which makes later updates a single `git pull` (if git is not installed yet, macOS
+offers to install the command-line tools; accept, then run the line again):
+
+```bash
+cd ~ && git clone https://github.com/AthanasiusOfAlex/citavi-crossover.git
+```
+
+Another way: on the project's GitHub page, *Code ▸ Download ZIP*, then unpack the ZIP and move the
+folder to where it can stay. Keep the folder: you use it again for updates and for removing
+Citavi.
 
 **5. Go into the folder.**
 
